@@ -17,7 +17,7 @@ Servidor que dá ao Claude acesso a caixas de email. Um painel web cadastra as c
 
 ```
 mcp-email/
-├── docker-compose.yml
+├── mailcow-override.exemplo.yml ← bloco para o override do Mailcow (o Docker não lê este arquivo)
 ├── app/                 ← código e config.env
 │   ├── server.py        ← MCP
 │   ├── painel.py/.html  ← painel
@@ -35,18 +35,27 @@ mcp-email/
 
 ## Instalação
 
+O conector roda dentro da stack do Mailcow, numa pasta `mcp-email` ao lado do `docker-compose.yml` dele. Os comandos abaixo são rodados na pasta do Mailcow.
+
 1. **Criar o Access antes do hostname do painel.** No Cloudflare Zero Trust, em Access → Applications, crie uma aplicação *Self-hosted* para `painel-mcp.arfenergy.com.br`, com uma política que permita só o seu email. Anote:
    - o **Application Audience (AUD) Tag** da aplicação;
    - o **team name**: a parte antes de `.cloudflareaccess.com`.
 2. **Configurar:**
    ```bash
+   git clone https://github.com/arthurbauer-br/MCP-EMAIL mcp-email
+   echo '/mcp-email/' >> .git/info/exclude         # o git do Mailcow passa a ignorar a pasta
+   cd mcp-email
    cp app/config.env.example app/config.env
    nano app/config.env                             # CF_ACCESS_TEAM e CF_ACCESS_AUD
    chmod 600 app/config.env
-   mkdir -p dados arquivos
-   sudo chown -R 1001:1001 app dados arquivos      # mesmo UID do "user:" no compose
+   sudo chown -R 1001:1001 app dados arquivos      # mesmo UID do "user:" no override
+   cd ..
    ```
-3. **Subir:** `docker compose up -d && docker compose logs -f`
+3. **Declarar o serviço:** copie o bloco de `mcp-email/mailcow-override.exemplo.yml` para o `docker-compose.override.yml` do Mailcow. Depois confira e suba só o conector:
+   ```bash
+   docker compose config -q && docker compose up -d --no-deps mcp-email
+   docker compose logs -f mcp-email
+   ```
 4. **Túnel cloudflared**, dois *Public Hostnames*:
    - `mcp.arfenergy.com.br` → `http://mcp-email:8000`
    - `painel-mcp.arfenergy.com.br` → `http://mcp-email:8001`
@@ -88,12 +97,7 @@ Depois de conferir a conta no painel, apague `IMAP_USER`, `IMAP_PASSWORD` e `ACC
 - arquivos com macros ou ZIP com senha passam com um aviso;
 - com o **antivírus do Mailcow** ligado, cada anexo é verificado pelo ClamAV. Se ele não responder, o anexo é recusado.
 
-Para ligar o antivírus (o `mailcow.conf` precisa ter `SKIP_CLAMD=n`):
-```bash
-cp docker-compose.antivirus.yml docker-compose.override.yml
-docker compose up -d
-```
-Isso coloca o conector na rede do Mailcow. O antivírus recusa arquivos acima de 25 MB.
+O antivírus já vem ligado no bloco de exemplo (`CLAMAV_HOST: clamd`) e exige `SKIP_CLAMD=n` no `mailcow.conf`. O antivírus recusa arquivos acima de 25 MB.
 
 **Prompt injection:** o servidor entrega ao Claude o que você veria no email. Ele remove texto escondido (HTML, PDF, DOCX e caracteres invisíveis) e trechos que parecem ordens à IA, com um alerta no lugar.
 
@@ -123,4 +127,10 @@ Os emails não são tocados: enquanto o email existir na caixa, o Claude pode sa
 
 - **O Claude não conecta:** veja Security → Events no Cloudflare. Bot Fight Mode ou WAF podem bloquear a Anthropic; crie uma exceção para o hostname do MCP.
 - **"Sem permissão de escrita em /dados":** rode o `chown` do passo 2.
-- **Alterou o código ou o `config.env`:** `docker compose restart`. As dependências são reinstaladas sozinhas se o `requirements.txt` mudar.
+- **Alterou o código ou o `config.env`:** `docker compose restart mcp-email`, na pasta do Mailcow. As dependências são reinstaladas sozinhas se o `requirements.txt` mudar.
+- **Alterou o override do Mailcow:** `docker compose up -d --no-deps mcp-email`. Só o `restart` não aplica a mudança.
+- **As chamadas travam por 60 segundos:** confira no override o `gw_priority: 1` e o `host.docker.internal` com o endereço IPv4, como no arquivo de exemplo.
+
+## Atualizar
+
+Na pasta do Mailcow: `git -C mcp-email pull && docker compose restart mcp-email`. Se o `mailcow-override.exemplo.yml` mudou, copie a mudança para o override.

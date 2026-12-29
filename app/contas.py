@@ -174,7 +174,7 @@ class Cadastro:
         except (PermissionError, sqlite3.OperationalError) as e:
             raise SystemExit(
                 f"Sem permissão de escrita em {dados_dir} ({e}). "
-                "No servidor, rode: sudo chown -R 1001:1001 dados (o mesmo usuário do 'user:' no compose)"
+                "No servidor, rode: sudo chown -R 1001:1001 dados (o mesmo usuário do 'user:' no override do Mailcow)"
             ) from e
         try:
             self._fernet = Fernet(chave)

@@ -1,0 +1,37 @@
+# O conector roda dentro da stack do Mailcow. Este arquivo é só um modelo: o Docker não o lê.
+#
+# Copie o bloco mcp-email para dentro de "services:" no docker-compose.override.yml do Mailcow, e a rede
+# cloudflared_default para dentro de "networks:". Se já existir alguma dessas seções lá, não a repita.
+services:
+  mcp-email:
+    image: python:3.12-slim
+    container_name: mcp-email
+    restart: "no"                 # ou unless-stopped, para voltar sozinho depois de reiniciar o servidor
+    user: "1001:1001"             # dono de app/, dados/ e arquivos/ (veja: id -u)
+    working_dir: /app
+    mem_limit: 3g                 # anexos são lidos em até 2 processos de 1 GB (LEITURA_MEMORIA_MB)
+    pids_limit: 256
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["sh", "/app/start.sh"]
+    environment:
+      HOME: /tmp
+      TZ: America/Sao_Paulo
+      DATA_DIR: /data
+      DADOS_DIR: /dados
+      CLAMAV_HOST: clamd          # antivírus do Mailcow; apague esta linha se usar SKIP_CLAMD=y
+    volumes:
+      - ./mcp-email/app:/app          # código + config.env
+      - ./mcp-email/dados:/dados      # contas e tokens (faça backup)
+      - ./mcp-email/arquivos:/data    # anexos salvos
+    extra_hosts:
+      - "host.docker.internal:172.17.0.1"   # só IPv4: por IPv6 a conexão trava (confira: ip -4 addr show docker0)
+    # Portas na rede do cloudflared: 8000 = MCP (público), 8001 = painel (atrás do Access)
+    networks:
+      cloudflared_default:
+        gw_priority: 1            # saída por esta rede; pela do Mailcow, a conexão ao email trava
+      mailcow-network:            # antivírus
+
+networks:
+  cloudflared_default:
+    external: true

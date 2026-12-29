@@ -30,7 +30,7 @@ log = logging.getLogger("mcp-email.painel")
 _HTML = Path(__file__).with_name("painel.html")
 _FALTA_CONFIG = (
     "Painel bloqueado: falta configurar o Cloudflare Access.\n\n"
-    "Preencha CF_ACCESS_TEAM e CF_ACCESS_AUD em app/config.env e rode: docker compose restart\n"
+    "Preencha CF_ACCESS_TEAM e CF_ACCESS_AUD em app/config.env e rode: docker compose restart mcp-email\n"
     "(o README mostra onde achar os dois valores)"
 )
 
