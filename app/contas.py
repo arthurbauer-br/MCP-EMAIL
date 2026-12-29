@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
-from imapclient import IMAPClient
+from imapclient import IMAPClient, SocketTimeout
 
 _ESQUEMA = """
 CREATE TABLE IF NOT EXISTS contas (
@@ -124,13 +124,17 @@ def separar_lista(texto: str) -> tuple[str, ...]:
 
 
 def conectar_imap(conta: Conta, timeout: int = 60) -> IMAPClient:
-    """Conecta e faz login. Quem chama é responsável pelo logout()."""
+    """Conecta e faz login. Quem chama é responsável pelo logout().
+
+    A conexão desiste em 10 s: o Claude só espera 60 s, e assim o erro chega até ele.
+    """
     ctx = ssl.create_default_context()
     if not conta.verificar_tls:
         ctx.check_hostname = False
         ctx.verify_mode = ssl.CERT_NONE
     usa_ssl = conta.seguranca == "ssl"
-    c = IMAPClient(conta.host, port=conta.porta, ssl=usa_ssl, ssl_context=ctx if usa_ssl else None, timeout=timeout)
+    c = IMAPClient(conta.host, port=conta.porta, ssl=usa_ssl, ssl_context=ctx if usa_ssl else None,
+                   timeout=SocketTimeout(connect=min(10, timeout), read=timeout))
     try:
         if conta.seguranca == "starttls":
             c.starttls(ctx)

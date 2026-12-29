@@ -4,7 +4,10 @@ services:
   mcp-email:
     environment:
       CLAMAV_HOST: clamd
-    networks: [cloudflared, mailcow]
+    networks:
+      cloudflared:
+        gw_priority: 1            # sem isto, a saída vai pela rede do Mailcow e o IMAP do host pode travar
+      mailcow:
 
 networks:
   mailcow:
