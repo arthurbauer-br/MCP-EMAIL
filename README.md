@@ -19,6 +19,8 @@ mcp-email/
 ├── app/                 ← código e config.env
 │   ├── server.py        ← MCP
 │   ├── painel.py/.html  ← painel
+│   ├── config.py        ← leitura do config.env
+│   ├── limpeza.py       ← limpeza automática
 │   ├── contas.py        ← cadastro de contas e tokens
 │   ├── envio.py         ← rascunhos e envio
 │   └── anexos.py, upload.html ← anexos e página de upload
@@ -65,8 +67,17 @@ Depois de conferir a conta no painel, apague `IMAP_USER`, `IMAP_PASSWORD` e `ACC
   - **da conversa:** coloque o arquivo no chat e peça para enviar. Exige liberar `mcp.arfenergy.com.br` nos domínios permitidos do Claude (Configurações → Capabilities, na web; precisa de plano pago; em planos Team ou Enterprise, quem libera é o administrador). Vale para conversas novas;
   - sem essa liberação, o Claude dá um link de upload, válido por 1 hora, para você soltar o arquivo.
 
-  Os arquivos da conversa ou do link ficam em `enviar/` e são apagados depois de 7 dias, quando houver um novo upload.
+  Os arquivos da conversa ou do link ficam em `enviar/` e são apagados depois de 7 dias.
 - **Risco:** um email recebido pode conter instruções escondidas para o Claude enviar dados a alguém. Deixe o conector pedindo aprovação para `enviar_email` e, se puder, preencha os destinatários permitidos. Na dúvida, use rascunhos.
+
+## Limpeza automática
+
+Roda ao iniciar e a cada 6 horas, dentro de `arquivos/`:
+
+- **uploads para envio** (`enviar/`): apagados após 7 dias;
+- **anexos salvos** (`AAAA-MM/`): apagados após `LIMPAR_ARQUIVOS_DIAS`, definido no `config.env`. Sem a variável, ou com `0`, ficam para sempre. O prazo conta do dia em que o arquivo foi salvo no servidor e nunca é menor que a validade dos links (`LINK_DAYS`).
+
+Os emails não são tocados: enquanto o email existir na caixa, o Claude pode salvar o anexo de novo.
 
 ## Segurança
 

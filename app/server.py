@@ -40,28 +40,14 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
+import config  # noqa: F401  (primeiro: carrega o config.env)
 import anexos as anx
 from contas import Cadastro, Conta, ErroCadastro, conectar_imap, separar_lista
 from envio import ErroEnvio, enviar, montar, salvar_rascunho
+from limpeza import INTERVALO, limpar
 from painel import criar_painel
 
 # --------------------------------------------------------------------------- config
-
-
-def _load_config_file(path: Path) -> None:
-    """Lê KEY=VALOR de config.env (ao lado deste arquivo). Variáveis de ambiente têm prioridade."""
-    if not path.is_file():
-        return
-    for line in path.read_text(encoding="utf-8").splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, val = line.split("=", 1)
-        val = val.split(" #", 1)[0].strip().strip('"').strip("'")
-        os.environ.setdefault(key.strip(), val)
-
-
-_load_config_file(Path(os.environ.get("CONFIG_FILE", Path(__file__).with_name("config.env"))))
 
 
 def _bool(nome: str, padrao: str) -> bool:
@@ -81,6 +67,9 @@ PUBLIC_URL = os.environ.get("PUBLIC_URL", "http://localhost:8000").rstrip("/")
 DATA_DIR = Path(os.environ.get("DATA_DIR", "/data")).resolve()
 DADOS_DIR = Path(os.environ.get("DADOS_DIR", "/dados")).resolve()  # contas e tokens
 LINK_DAYS = int(os.environ.get("LINK_DAYS", "7"))
+LIMPAR_DIAS = int(os.environ.get("LIMPAR_ARQUIVOS_DIAS", "0"))  # 0 = não apaga anexos salvos
+if LIMPAR_DIAS > 0:
+    LIMPAR_DIAS = max(LIMPAR_DIAS, LINK_DAYS)  # não apagar enquanto o link de download ainda vale
 MAX_TEXT = int(os.environ.get("MAX_TEXT", "20000"))
 MAX_IMG_SIDE = int(os.environ.get("MAX_IMG_SIDE", "1600"))  # px do maior lado das imagens enviadas ao Claude
 MAX_PDF_IMG_PAGES = int(os.environ.get("MAX_PDF_IMG_PAGES", "4"))  # páginas renderizadas de PDF escaneado
@@ -728,6 +717,8 @@ async def salvar_anexos(uids: list[int], pasta: str = "INBOX", somente_pdf: bool
                     novo = not dest.exists()
                     if novo:
                         dest.write_bytes(payload)
+                    else:
+                        os.utime(dest)  # o link novo vale LINK_DAYS: recomeça a contagem da limpeza
                     saved.append(
                         {
                             "uid": uid,
@@ -988,6 +979,19 @@ painel = criar_painel(
 )
 
 
+async def _limpeza_periodica() -> None:
+    log.info("limpeza automática: uploads após %d dias; anexos salvos %s", anx.UPLOAD_DIAS,
+             f"após {LIMPAR_DIAS} dias" if LIMPAR_DIAS > 0 else "nunca (LIMPAR_ARQUIVOS_DIAS não definido)")
+    while True:
+        try:
+            qtd, tamanho = await anyio.to_thread.run_sync(limpar, DATA_DIR, LIMPAR_DIAS, anx.UPLOAD_DIAS)
+            if qtd:
+                log.info("limpeza: %d arquivos apagados (%.1f MB)", qtd, tamanho / 1048576)
+        except Exception:
+            log.exception("falha na limpeza automática")
+        await asyncio.sleep(INTERVALO)
+
+
 async def main() -> None:
     def servidor(alvo, porta: int) -> uvicorn.Server:
         return uvicorn.Server(
@@ -1005,9 +1009,11 @@ async def main() -> None:
     # Portas separadas: o hostname público do MCP nunca alcança o painel.
     servidores = [servidor(app, int(os.environ.get("PORT", "8000"))), servidor(painel, int(os.environ.get("PAINEL_PORT", "8001")))]
     tarefas = [asyncio.create_task(s.serve()) for s in servidores]
+    limpeza = asyncio.create_task(_limpeza_periodica())
     await asyncio.wait(tarefas, return_when=asyncio.FIRST_COMPLETED)
     for s in servidores:
         s.should_exit = True
+    limpeza.cancel()
     await asyncio.gather(*tarefas)
 
 
