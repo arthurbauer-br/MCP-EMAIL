@@ -50,6 +50,7 @@
   details { margin-bottom: 14px; }
   summary { cursor: pointer; margin-bottom: 12px; color: var(--fraco); font-size: .9rem; }
   .rodape { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  label.spam { margin: 0; min-height: 38px; }
   li select { width: auto; margin: 0; font-size: .9rem; }
   fieldset { border: 0; margin: 0 0 14px; padding: 0; }
   legend { font-size: .9rem; font-weight: 600; padding: 0; margin-bottom: 6px; }
@@ -89,6 +90,7 @@
       <label class="opcao"><input type="radio" name="permissao" value="leitura" checked><span>Só ler</span></label>
       <label class="opcao"><input type="radio" name="permissao" value="rascunho"><span>Ler e criar rascunhos <small>Você revisa e envia pelo webmail.</small></span></label>
       <label class="opcao"><input type="radio" name="permissao" value="envio"><span>Ler, criar rascunhos e enviar <small>O email sai na hora. A senha de app precisa ter SMTP.</small></span></label>
+      <label class="opcao"><input type="checkbox" name="spam"><span>Também pode marcar como spam <small>Move emails para a pasta de spam quando você pedir.</small></span></label>
     </fieldset>
     <details id="det-envio">
       <summary>Opções de envio</summary>
@@ -146,6 +148,7 @@
       <label class="opcao"><input type="radio" name="permissao" value="leitura" checked><span>Só ler</span></label>
       <label class="opcao"><input type="radio" name="permissao" value="rascunho"><span>Ler e criar rascunhos <small>Você revisa e envia pelo webmail.</small></span></label>
       <label class="opcao"><input type="radio" name="permissao" value="envio"><span>Ler, criar rascunhos e enviar <small>O email sai na hora. A senha de app precisa ter SMTP.</small></span></label>
+      <label class="opcao"><input type="checkbox" name="spam"><span>Também pode marcar como spam <small>Move emails para a pasta de spam quando você pedir.</small></span></label>
     </fieldset>
     <p class="erro" id="erro-token" role="alert"></p>
     <div class="rodape">
@@ -254,6 +257,17 @@ function seletor(t) {
   return s;
 }
 
+function caixaSpam(t) {
+  const c = el("input", {type: "checkbox", checked: !!t.spam});
+  c.onchange = () => ocupado(c, $("erro-geral"), async () => {
+    try { await api("POST", `api/tokens/${t.id}/spam`, {spam: c.checked}); }
+    catch (e) { c.checked = !!t.spam; throw e; }
+    t.spam = c.checked;
+    recado("Permissão alterada. No Claude, desconecte e conecte o conector se as ferramentas não atualizarem.");
+  });
+  return el("label", {className: "marcar spam"}, c, "Marcar spam");
+}
+
 function linhaToken(t) {
   const uso = t.revogado_em ? `revogado em ${data(t.revogado_em)}` : t.ultimo_uso ? `último uso em ${data(t.ultimo_uso)}` : "nunca usado";
   return el("li", {className: t.revogado_em ? "revogado" : ""},
@@ -261,7 +275,7 @@ function linhaToken(t) {
       el("p", {className: "fraco", textContent: `final ${t.final} · criado em ${data(t.criado_em)} · ${uso}`})),
     t.revogado_em
       ? botao("Apagar", e => ocupado(e.currentTarget, $("erro-geral"), async () => { await api("DELETE", `api/tokens/${t.id}`); await carregar(); }))
-      : el("div", {className: "acoes"}, seletor(t), botao("Revogar", () => pedir("Revogar token?",
+      : el("div", {className: "acoes"}, caixaSpam(t), seletor(t), botao("Revogar", () => pedir("Revogar token?",
           `O conector que usa "${t.rotulo}" (final ${t.final}) para de funcionar na hora, junto com os links de download dele. Não dá para desfazer.`,
           "Revogar token", () => api("POST", `api/tokens/${t.id}/revogar`, {})), "perigo")));
 }
@@ -295,6 +309,7 @@ $("f-conta").onsubmit = e => {
   e.preventDefault();
   const f = e.target, d = Object.fromEntries(new FormData(f));
   d.verificar_tls = f.verificar_tls.checked;
+  d.spam = f.spam.checked;
   ocupado($("salvar"), $("erro-conta"), async () => {
     const r = await api(editando ? "PUT" : "POST", editando ? `api/contas/${editando.id}` : "api/contas", d);
     $("d-conta").close();
@@ -306,7 +321,7 @@ $("f-conta").onsubmit = e => {
 $("f-token").onsubmit = e => {
   e.preventDefault();
   ocupado(e.submitter || e.target.querySelector(".principal"), $("erro-token"), async () => {
-    const r = await api("POST", `api/contas/${contaDoToken}/tokens`, {rotulo: e.target.rotulo.value, permissao: e.target.permissao.value});
+    const r = await api("POST", `api/contas/${contaDoToken}/tokens`, {rotulo: e.target.rotulo.value, permissao: e.target.permissao.value, spam: e.target.spam.checked});
     $("d-token").close(); mostrarUrl(r.url); await carregar();
   });
 };

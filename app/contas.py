@@ -55,7 +55,8 @@ CREATE TABLE IF NOT EXISTS tokens (
     criado_em INTEGER NOT NULL,
     ultimo_uso INTEGER,
     revogado_em INTEGER,
-    permissao TEXT NOT NULL DEFAULT 'leitura'
+    permissao TEXT NOT NULL DEFAULT 'leitura',
+    spam INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS envios (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -77,7 +78,7 @@ _COLUNAS_NOVAS = {
         "smtp_porta": "INTEGER NOT NULL DEFAULT 465", "smtp_seguranca": "TEXT NOT NULL DEFAULT 'ssl'",
         "destinatarios": "TEXT NOT NULL DEFAULT ''", "limite_dia": "INTEGER NOT NULL DEFAULT 50",
     },
-    "tokens": {"permissao": "TEXT NOT NULL DEFAULT 'leitura'"},
+    "tokens": {"permissao": "TEXT NOT NULL DEFAULT 'leitura'", "spam": "INTEGER NOT NULL DEFAULT 0"},
 }
 PERMISSOES = ("leitura", "rascunho", "envio")  # cada uma inclui as anteriores
 
@@ -100,6 +101,7 @@ class Conta:
     dir_arquivos: str
     token_id: str = ""
     permissao: str = "leitura"
+    spam: bool = False  # pode mover emails para a pasta de spam; independe de 'permissao'
     nome_remetente: str = ""
     smtp_host: str = ""
     smtp_porta: int = 465
@@ -108,6 +110,8 @@ class Conta:
     limite_dia: int = 50
 
     def pode(self, permissao: str) -> bool:
+        if permissao == "spam":
+            return self.spam
         return PERMISSOES.index(self.permissao) >= PERMISSOES.index(permissao)
 
 
@@ -138,6 +142,13 @@ def conectar_imap(conta: Conta, timeout: int = 60) -> IMAPClient:
             pass
         raise
     return c
+
+
+def achar_pasta(c: IMAPClient, marca: bytes, nomes: tuple[str, ...]) -> str | None:
+    """Pasta especial da conta (Rascunhos, Enviados, Spam): pela marca do servidor ou, na falta dela, pelo nome."""
+    existentes = c.list_folders()
+    pasta = next((n for f, _, n in existentes if marca.lower() in (x.lower() for x in f)), None)
+    return pasta or next((n for _, _, n in existentes if n.rsplit("/")[-1].rsplit(".")[-1].lower() in nomes), None)
 
 
 class Cadastro:
@@ -189,7 +200,7 @@ class Cadastro:
         finally:
             con.close()
 
-    def _para_conta(self, r: sqlite3.Row, token_id: str = "", permissao: str = "leitura") -> Conta:
+    def _para_conta(self, r: sqlite3.Row, token_id: str = "", permissao: str = "leitura", spam: bool = False) -> Conta:
         try:
             senha = self._fernet.decrypt(r["senha"]).decode()
         except InvalidToken as e:
@@ -198,7 +209,7 @@ class Cadastro:
             id=r["id"], nome=r["nome"], usuario=r["usuario"], senha=senha, host=r["host"], porta=r["porta"],
             seguranca=r["seguranca"], verificar_tls=bool(r["verificar_tls"]), pastas=separar_lista(r["pastas"]),
             dir_arquivos=r["dir_arquivos"], token_id=token_id,
-            permissao=permissao, nome_remetente=r["nome_remetente"], smtp_host=r["smtp_host"], smtp_porta=r["smtp_porta"],
+            permissao=permissao, spam=spam, nome_remetente=r["nome_remetente"], smtp_host=r["smtp_host"], smtp_porta=r["smtp_porta"],
             smtp_seguranca=r["smtp_seguranca"], destinatarios=separar_lista(r["destinatarios"]), limite_dia=r["limite_dia"],
         )
 
@@ -208,7 +219,7 @@ class Cadastro:
         """Conta ligada ao token, ou None se ele não existe, foi revogado ou a conta está pausada."""
         with self._con() as con:
             r = con.execute(
-                "SELECT c.*, t.id AS token_id, t.ultimo_uso, t.permissao FROM tokens t JOIN contas c ON c.id = t.conta_id "
+                "SELECT c.*, t.id AS token_id, t.ultimo_uso, t.permissao, t.spam FROM tokens t JOIN contas c ON c.id = t.conta_id "
                 "WHERE t.hash = ? AND t.revogado_em IS NULL AND c.ativa = 1",
                 (_hash(token),),
             ).fetchone()
@@ -217,16 +228,16 @@ class Cadastro:
             agora = int(time.time())
             if agora - (r["ultimo_uso"] or 0) >= 60:
                 con.execute("UPDATE tokens SET ultimo_uso = ? WHERE id = ?", (agora, r["token_id"]))
-        return self._para_conta(r, r["token_id"], r["permissao"])
+        return self._para_conta(r, r["token_id"], r["permissao"], bool(r["spam"]))
 
     def conta_do_token_ativo(self, token_id: str) -> Conta | None:
         with self._con() as con:
             r = con.execute(
-                "SELECT c.*, t.permissao FROM tokens t JOIN contas c ON c.id = t.conta_id "
+                "SELECT c.*, t.permissao, t.spam FROM tokens t JOIN contas c ON c.id = t.conta_id "
                 "WHERE t.id = ? AND t.revogado_em IS NULL AND c.ativa = 1",
                 (token_id,),
             ).fetchone()
-        return self._para_conta(r, token_id, r["permissao"]) if r else None
+        return self._para_conta(r, token_id, r["permissao"], bool(r["spam"])) if r else None
 
     def assinar_link(self, token_id: str, rel: str, exp: int) -> str:
         return hmac.new(self._segredo_links, f"{token_id}|{exp}|{rel}".encode(), hashlib.sha256).hexdigest()[:32]
@@ -263,7 +274,7 @@ class Cadastro:
                 "ativa": bool(c["ativa"]), "criada_em": c["criada_em"], "enviados_24h": hoje.get(c["id"], 0),
                 **{k: c[k] for k in ("nome_remetente", "smtp_host", "smtp_porta", "smtp_seguranca", "destinatarios", "limite_dia")},
                 "tokens": [
-                    {k: t[k] for k in ("id", "rotulo", "final", "criado_em", "ultimo_uso", "revogado_em", "permissao")}
+                    {k: t[k] for k in ("id", "rotulo", "final", "criado_em", "ultimo_uso", "revogado_em", "permissao", "spam")}
                     for t in tokens if t["conta_id"] == c["id"]
                 ],
             }
@@ -285,16 +296,17 @@ class Cadastro:
             "smtp_seguranca": c.smtp_seguranca, "destinatarios": ",".join(c.destinatarios), "limite_dia": c.limite_dia,
         }
 
-    def _novo_token(self, con: sqlite3.Connection, conta_id: int, rotulo: str, permissao: str, token: str | None = None) -> str:
+    def _novo_token(self, con: sqlite3.Connection, conta_id: int, rotulo: str, permissao: str, token: str | None = None,
+                    spam: bool = False) -> str:
         token = token or secrets.token_hex(32)
         con.execute(
-            "INSERT INTO tokens (id, conta_id, rotulo, hash, final, criado_em, permissao) VALUES (?,?,?,?,?,?,?)",
-            (secrets.token_hex(6), conta_id, rotulo or "Claude", _hash(token), token[-4:], int(time.time()), permissao),
+            "INSERT INTO tokens (id, conta_id, rotulo, hash, final, criado_em, permissao, spam) VALUES (?,?,?,?,?,?,?,?)",
+            (secrets.token_hex(6), conta_id, rotulo or "Claude", _hash(token), token[-4:], int(time.time()), permissao, spam),
         )
         return token
 
     def criar(self, conta: Conta, rotulo: str = "Claude", token: str | None = None, na_raiz: bool = False,
-              permissao: str = "leitura") -> tuple[int, str]:
+              permissao: str = "leitura", spam: bool = False) -> tuple[int, str]:
         """Cria a conta já com um token. Devolve (id da conta, token em texto puro)."""
         with self._con() as con:
             pasta = "" if na_raiz else re.sub(r"[^a-z0-9._@+-]+", "_", conta.usuario.lower()).strip("._") or "conta"
@@ -307,7 +319,7 @@ class Cadastro:
                 )
             except sqlite3.IntegrityError as e:
                 raise ErroCadastro("Esta conta já está cadastrada neste servidor.") from e
-            return cur.lastrowid, self._novo_token(con, cur.lastrowid, rotulo, permissao, token)
+            return cur.lastrowid, self._novo_token(con, cur.lastrowid, rotulo, permissao, token, spam)
 
     def alterar(self, conta: Conta) -> None:
         with self._con() as con:
@@ -328,11 +340,11 @@ class Cadastro:
     def excluir(self, conta_id: int) -> None:
         self._uma("DELETE FROM contas WHERE id=?", (conta_id,), "Conta não encontrada.")
 
-    def gerar_token(self, conta_id: int, rotulo: str, permissao: str = "leitura") -> str:
+    def gerar_token(self, conta_id: int, rotulo: str, permissao: str = "leitura", spam: bool = False) -> str:
         with self._con() as con:
             if con.execute("SELECT 1 FROM contas WHERE id=?", (conta_id,)).fetchone() is None:
                 raise ErroCadastro("Conta não encontrada.")
-            return self._novo_token(con, conta_id, rotulo, permissao)
+            return self._novo_token(con, conta_id, rotulo, permissao, spam=spam)
 
     def tem_token_de_envio(self, conta_id: int) -> bool:
         with self._con() as con:
@@ -348,6 +360,10 @@ class Cadastro:
 
     def definir_permissao(self, token_id: str, permissao: str) -> None:
         self._uma("UPDATE tokens SET permissao=? WHERE id=? AND revogado_em IS NULL", (permissao, token_id),
+                  "Token não encontrado ou já revogado.")
+
+    def definir_spam(self, token_id: str, spam: bool) -> None:
+        self._uma("UPDATE tokens SET spam=? WHERE id=? AND revogado_em IS NULL", (spam, token_id),
                   "Token não encontrado ou já revogado.")
 
     def revogar_token(self, token_id: str) -> None:

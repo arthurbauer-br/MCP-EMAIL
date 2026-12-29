@@ -19,7 +19,7 @@ from email.message import EmailMessage
 
 import imapclient
 
-from contas import Cadastro, Conta, ErroCadastro, conectar_imap
+from contas import Cadastro, Conta, ErroCadastro, achar_pasta, conectar_imap
 
 log = logging.getLogger("mcp-email.envio")
 MAX_DESTINATARIOS = 20
@@ -138,9 +138,7 @@ def _guardar(conta: Conta, msg: EmailMessage, marca: bytes, nomes: tuple[str, ..
     """Grava a mensagem na pasta especial (Rascunhos/Enviados) e devolve o nome dela."""
     c = conectar_imap(conta)
     try:
-        existentes = c.list_folders()
-        pasta = next((n for f, _, n in existentes if marca.lower() in (x.lower() for x in f)), None)
-        pasta = pasta or next((n for _, _, n in existentes if n.rsplit("/")[-1].rsplit(".")[-1].lower() in nomes), None)
+        pasta = achar_pasta(c, marca, nomes)
         if pasta is None:
             raise ErroEnvio(f"Não achei a pasta {nomes[0]} nesta conta.")
         c.append(pasta, msg.as_bytes(policy=email.policy.SMTP), flags=flags)

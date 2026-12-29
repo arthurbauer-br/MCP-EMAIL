@@ -8,6 +8,8 @@ Servidor que dá ao Claude acesso a caixas de email. Um painel web cadastra as c
 | **Ler e rascunhos** | Também salva emails em Rascunhos, para você revisar e enviar |
 | **Ler e enviar** | Também envia na hora, por SMTP |
 
+À parte, cada token pode ou não **marcar como spam** (desligado por padrão).
+
 | Porta | O que é | Hostname | Cloudflare Access |
 |---|---|---|---|
 | 8000 | MCP e links de download e upload | `mcp.arfenergy.com.br` | **Não** (o Claude não passa pelo login; a proteção é o token) |
@@ -69,6 +71,12 @@ Depois de conferir a conta no painel, apague `IMAP_USER`, `IMAP_PASSWORD` e `ACC
 
   Os arquivos da conversa ou do link ficam em `enviar/` e são apagados depois de 7 dias.
 - **Risco:** um email recebido pode conter instruções escondidas para o Claude enviar dados a alguém. Deixe o conector pedindo aprovação para `enviar_email` e, se puder, preencha os destinatários permitidos. Na dúvida, use rascunhos.
+
+## Não lidos e spam
+
+- **Resumo dos não lidos:** peça, por exemplo, "resuma meus emails não lidos". Ler pelo Claude não marca nada como lido.
+- **Marcar como spam:** ligue *Marcar spam* no token, no painel. O Claude move os emails para a pasta de spam da conta, até 50 por vez, e deve fazer isso só quando você pedir. Para desfazer, mova de volta pelo webmail.
+- Se a ferramenta não aparecer, desconecte e conecte o conector.
 
 ## Limpeza automática
 

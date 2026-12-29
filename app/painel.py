@@ -165,7 +165,7 @@ def criar_painel(cad: Cadastro, public_url: str, padroes: dict):
             _conferir_pastas(conta, _testar_login(conta))
             if permissao == "envio":
                 _testar_smtp(conta)
-            return cad.criar(conta, permissao=permissao)
+            return cad.criar(conta, permissao=permissao, spam=d.get("spam") is True)
 
         _, token = await fio(run)
         return JSONResponse({"url": url_mcp(token), "nome": conta.nome}, status_code=201)
@@ -210,7 +210,7 @@ def criar_painel(cad: Cadastro, public_url: str, padroes: dict):
         def run():
             if permissao == "envio":
                 _testar_smtp(cad.obter(conta_id))
-            return cad.gerar_token(conta_id, rotulo, permissao)
+            return cad.gerar_token(conta_id, rotulo, permissao, d.get("spam") is True)
 
         token = await fio(run)
         return JSONResponse({"url": url_mcp(token)}, status_code=201)
@@ -224,6 +224,11 @@ def criar_painel(cad: Cadastro, public_url: str, padroes: dict):
             cad.definir_permissao(tid, permissao)
 
         await fio(run)
+        return JSONResponse({})
+
+    async def token_spam(request: Request):
+        d = await request.json()
+        await fio(cad.definir_spam, request.path_params["id"], d.get("spam") is True)
         return JSONResponse({})
 
     async def token_revogar(request: Request):
@@ -251,6 +256,7 @@ def criar_painel(cad: Cadastro, public_url: str, padroes: dict):
             Route("/api/contas/{id:int}/testar", conta_testar, methods=["POST"]),
             Route("/api/contas/{id:int}/tokens", token_novo, methods=["POST"]),
             Route("/api/tokens/{id:str}/permissao", token_permissao, methods=["POST"]),
+            Route("/api/tokens/{id:str}/spam", token_spam, methods=["POST"]),
             Route("/api/tokens/{id:str}/revogar", token_revogar, methods=["POST"]),
             Route("/api/tokens/{id:str}", token_excluir, methods=["DELETE"]),
         ],
