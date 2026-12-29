@@ -23,9 +23,12 @@ mcp-email/
 │   ├── painel.py/.html  ← painel
 │   ├── config.py        ← leitura do config.env
 │   ├── limpeza.py       ← limpeza automática
+│   ├── seguranca.py     ← antivírus, texto escondido e ordens à IA
+│   ├── leitura.py       ← leitura isolada de PDF, imagem, DOCX e XLSX
 │   ├── contas.py        ← cadastro de contas e tokens
 │   ├── envio.py         ← rascunhos e envio
 │   └── anexos.py, upload.html ← anexos e página de upload
+├── tests/               ← testes: app/.venv/bin/python -m unittest discover tests
 ├── dados/               ← contas.db e chave.key
 └── arquivos/            ← anexos salvos
 ```
@@ -77,6 +80,26 @@ Depois de conferir a conta no painel, apague `IMAP_USER`, `IMAP_PASSWORD` e `ACC
 - **Resumo dos não lidos:** peça, por exemplo, "resuma meus emails não lidos". Ler pelo Claude não marca nada como lido.
 - **Marcar como spam:** ligue *Marcar spam* no token, no painel. O Claude move os emails para a pasta de spam da conta, até 50 por vez, e deve fazer isso só quando você pedir. Para desfazer, mova de volta pelo webmail.
 - Se a ferramenta não aparecer, desconecte e conecte o conector.
+
+## Malware e prompt injection
+
+**Malware**, em tudo que o Claude lê, salva ou anexa:
+- programas, scripts, atalhos e imagens de disco são recusados sempre, também dentro de ZIP ou com o nome trocado;
+- arquivos com macros ou ZIP com senha passam com um aviso;
+- com o **antivírus do Mailcow** ligado, cada anexo é verificado pelo ClamAV. Se ele não responder, o anexo é recusado.
+
+Para ligar o antivírus (o `mailcow.conf` precisa ter `SKIP_CLAMD=n`):
+```bash
+cp docker-compose.antivirus.yml docker-compose.override.yml
+docker compose up -d
+```
+Isso coloca o conector na rede do Mailcow. O antivírus recusa arquivos acima de 25 MB.
+
+**Prompt injection:** o servidor entrega ao Claude o que você veria no email. Ele remove texto escondido (HTML, PDF, DOCX e caracteres invisíveis) e trechos que parecem ordens à IA, com um alerta no lugar.
+
+**O que isso não garante:** nenhum filtro pega tudo. Uma ordem escrita de outro jeito, em outro idioma ou dentro de uma imagem pode passar, e um texto legítimo pode ser removido por engano (o original continua no email). Por isso, mantenha a aprovação manual de `enviar_email` e `marcar_spam` no Claude e dê a cada token só a permissão necessária.
+
+PDF, imagem, DOCX e XLSX são lidos num processo à parte, com limite de memória e de tempo, sem acesso às variáveis de configuração.
 
 ## Limpeza automática
 

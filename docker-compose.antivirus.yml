@@ -1,0 +1,12 @@
+# Liga o conector ao antivírus (ClamAV) que já vem no Mailcow. Para ativar:
+#   cp docker-compose.antivirus.yml docker-compose.override.yml && docker compose up -d
+services:
+  mcp-email:
+    environment:
+      CLAMAV_HOST: clamd
+    networks: [cloudflared, mailcow]
+
+networks:
+  mailcow:
+    external: true
+    name: mailcowdockerized_mailcow-network   # confira com: docker network ls | grep mailcow

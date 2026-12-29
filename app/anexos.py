@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field
 
 from contas import Cadastro, Conta
 from envio import ErroEnvio
+from seguranca import verificar_malware
 
 MAX_MB = int(os.environ.get("MAX_ANEXOS_MB", "18"))  # 18 MB viram ~25 MB no email, o limite do Gmail
 MAX_BYTES = MAX_MB * 1024 * 1024
@@ -87,17 +88,19 @@ def resolver(data_dir: Path, conta: Conta, anexos: list[Anexo], do_email) -> lis
             path = _caminho(data_dir, conta, a.arquivo)
             if path.stat().st_size > MAX_BYTES:
                 raise ErroEnvio(f"'{path.name}' passa do limite de {MAX_MB} MB.")
+            origem = path.name
             nome = _nome_limpo(a.nome or path.name)
             p = Pronto(nome, _tipo(nome), path.read_bytes())
         elif a.uid is not None:
             if a.indice_anexo is None:
                 raise ErroEnvio("Informe 'indice_anexo' junto com 'uid'.")
             nome, tipo, dados = do_email(a.pasta, a.uid, a.indice_anexo)
+            origem = nome
             p = Pronto(_nome_limpo(a.nome or nome), tipo, dados)
         else:
             if not a.nome:
                 raise ErroEnvio("Informe 'nome' para um anexo criado a partir de texto ou base64.")
-            nome = _nome_limpo(a.nome)
+            origem = nome = _nome_limpo(a.nome)
             if a.texto is not None:
                 # BOM só no CSV, para o Excel abrir os acentos certos
                 dados = a.texto.encode("utf-8-sig" if nome.lower().endswith(".csv") else "utf-8")
@@ -109,6 +112,9 @@ def resolver(data_dir: Path, conta: Conta, anexos: list[Anexo], do_email) -> lis
             p = Pronto(nome, _tipo(nome), dados)
         if not p.dados:
             raise ErroEnvio(f"O anexo '{p.nome}' está vazio.")
+        verificar_malware(origem, p.dados)
+        if p.nome != origem:  # trocar o nome não pode criar nem esconder um tipo perigoso
+            verificar_malware(p.nome, p.dados)
         total += len(p.dados)
         if total > MAX_BYTES:
             raise ErroEnvio(f"Os anexos somam mais de {MAX_MB} MB. Envie menos arquivos ou mande um link.")

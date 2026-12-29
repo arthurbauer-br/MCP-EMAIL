@@ -7,3 +7,4 @@ dados/*
 arquivos/*
 !arquivos/.gitkeep
 _versao_antiga/
+docker-compose.override.yml
