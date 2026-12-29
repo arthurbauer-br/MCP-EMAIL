@@ -1,0 +1,9 @@
+# Este repositório não pode conter senhas, tokens nem documentos salvos
+app/config.env
+app/.venv/
+__pycache__/
+dados/*
+!dados/.gitkeep
+arquivos/*
+!arquivos/.gitkeep
+_versao_antiga/

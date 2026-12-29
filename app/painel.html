@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contas de email · MCP</title>
+<style nonce="__NONCE__">
+  :root {
+    color-scheme: light dark;
+    --fundo: light-dark(#f4f6f5, #131716);
+    --papel: light-dark(#ffffff, #1c2220);
+    --texto: light-dark(#18211e, #e6ebe9);
+    --fraco: light-dark(#5a6863, #9aa8a3);
+    --linha: light-dark(#dce3e0, #303936);
+    --acao: light-dark(#0b6b50, #56c9a3);
+    --sobre-acao: light-dark(#ffffff, #0c1f19);
+    --perigo: light-dark(#b3261e, #ff9a90);
+    --aviso: light-dark(#fff4d6, #3a3113);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 20px 64px; }
+  header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1.1rem; margin: 0; overflow-wrap: anywhere; }
+  p { margin: 0; }
+  .fraco { color: var(--fraco); font-size: .875rem; overflow-wrap: anywhere; }
+  .conta { background: var(--papel); border: 1px solid var(--linha); border-radius: 10px; padding: 20px; margin-bottom: 16px; }
+  .topo { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: flex-start; }
+  .acoes { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; font-size: .9rem; min-height: 38px; padding: 6px 14px; border-radius: 7px; border: 1px solid var(--linha); background: var(--papel); color: var(--texto); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--fraco); }
+  button:disabled { opacity: .55; cursor: wait; }
+  button.principal { background: var(--acao); border-color: var(--acao); color: var(--sobre-acao); font-weight: 600; }
+  button.perigo { color: var(--perigo); }
+  :focus-visible { outline: 2px solid var(--acao); outline-offset: 2px; }
+  ul { list-style: none; margin: 16px 0 12px; padding: 0; }
+  li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 10px 0; border-top: 1px solid var(--linha); }
+  li.revogado strong { text-decoration: line-through; color: var(--fraco); font-weight: 400; }
+  .pausada { color: var(--perigo); font-weight: 600; }
+  .vazio { text-align: center; padding: 48px 20px; }
+  .vazio button { margin-top: 16px; }
+  dialog { width: min(520px, calc(100vw - 32px)); border: 1px solid var(--linha); border-radius: 12px; padding: 24px; background: var(--papel); color: var(--texto); }
+  dialog::backdrop { background: rgb(0 0 0 / .5); }
+  dialog h2 { margin-bottom: 16px; }
+  label { display: block; margin-bottom: 14px; font-size: .9rem; font-weight: 600; }
+  label small { display: block; font-weight: 400; color: var(--fraco); }
+  input:not([type=checkbox], [type=radio]), select { width: 100%; min-height: 40px; margin-top: 4px; padding: 7px 10px; font: inherit; border: 1px solid var(--linha); border-radius: 7px; background: var(--fundo); color: var(--texto); }
+  label.marcar { font-weight: 400; display: flex; gap: 8px; align-items: center; }
+  details { margin-bottom: 14px; }
+  summary { cursor: pointer; margin-bottom: 12px; color: var(--fraco); font-size: .9rem; }
+  .rodape { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+  li select { width: auto; margin: 0; font-size: .9rem; }
+  fieldset { border: 0; margin: 0 0 14px; padding: 0; }
+  legend { font-size: .9rem; font-weight: 600; padding: 0; margin-bottom: 6px; }
+  label.opcao { display: flex; gap: 10px; align-items: flex-start; font-weight: 400; margin-bottom: 8px; }
+  label.opcao input { margin-top: 5px; min-height: 0; width: auto; }
+  .erro { color: var(--perigo); font-size: .9rem; overflow-wrap: anywhere; }
+  .nota { background: var(--aviso); border-radius: 7px; padding: 10px 12px; font-size: .9rem; margin-top: 12px; }
+  .url { font-family: ui-monospace, monospace; font-size: .85rem; overflow-wrap: anywhere; background: var(--fundo); border: 1px solid var(--linha); border-radius: 7px; padding: 12px; margin-top: 12px; user-select: all; }
+  #recado { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); max-width: calc(100vw - 32px); background: var(--texto); color: var(--fundo); padding: 10px 16px; border-radius: 8px; font-size: .9rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Contas de email</h1>
+      <p class="fraco" id="quem"></p>
+    </div>
+    <button class="principal" id="nova">Adicionar conta</button>
+  </header>
+  <p class="erro" id="erro-geral" role="alert"></p>
+  <div id="lista"></div>
+</main>
+
+<dialog id="d-conta" aria-labelledby="t-conta">
+  <form id="f-conta">
+    <h2 id="t-conta"></h2>
+    <label>Email <input name="usuario" type="text" inputmode="email" autocomplete="off" spellcheck="false" required></label>
+    <label>Senha de app <small id="dica-senha"></small>
+      <input name="senha" type="password" autocomplete="new-password"></label>
+    <label>Nome <small>Opcional. Só para você identificar a conta.</small> <input name="nome" autocomplete="off" maxlength="80"></label>
+    <label>Pastas permitidas <small>Opcional, separadas por vírgula. Vazio libera todas.</small>
+      <input name="pastas" autocomplete="off" placeholder="INBOX, Financeiro"></label>
+    <fieldset id="permissao-nova">
+      <legend>O que o Claude pode fazer</legend>
+      <label class="opcao"><input type="radio" name="permissao" value="leitura" checked><span>Só ler</span></label>
+      <label class="opcao"><input type="radio" name="permissao" value="rascunho"><span>Ler e criar rascunhos <small>Você revisa e envia pelo webmail.</small></span></label>
+      <label class="opcao"><input type="radio" name="permissao" value="envio"><span>Ler, criar rascunhos e enviar <small>O email sai na hora. A senha de app precisa ter SMTP.</small></span></label>
+    </fieldset>
+    <details id="det-envio">
+      <summary>Opções de envio</summary>
+      <label>Nome do remetente <small>Opcional. Aparece para quem recebe.</small> <input name="nome_remetente" autocomplete="off" maxlength="80"></label>
+      <label>Destinatários permitidos <small>Opcional: emails ou domínios, separados por vírgula. Vazio libera todos.</small>
+        <input name="destinatarios" autocomplete="off" spellcheck="false" placeholder="contador@exemplo.com, arfenergy.com.br"></label>
+      <label>Limite de emails em 24 horas <input name="limite_dia" type="number" min="1" max="5000"></label>
+      <label>Servidor SMTP <input name="smtp_host" autocomplete="off" spellcheck="false"></label>
+      <label>Porta SMTP <input name="smtp_porta" type="number" min="1" max="65535"></label>
+      <label>Segurança SMTP
+        <select name="smtp_seguranca">
+          <option value="ssl">SSL/TLS (465)</option>
+          <option value="starttls">STARTTLS (587)</option>
+          <option value="nenhuma">Nenhuma</option>
+        </select></label>
+    </details>
+    <details>
+      <summary>Servidor IMAP</summary>
+      <label>Servidor <input name="host" autocomplete="off" spellcheck="false"></label>
+      <label>Porta <input name="porta" type="number" min="1" max="65535"></label>
+      <label>Segurança
+        <select name="seguranca">
+          <option value="ssl">SSL/TLS (993)</option>
+          <option value="starttls">STARTTLS (143)</option>
+          <option value="nenhuma">Nenhuma</option>
+        </select></label>
+      <label class="marcar"><input name="verificar_tls" type="checkbox"> Verificar o certificado (ligue para servidores externos, como o Gmail)</label>
+    </details>
+    <p class="erro" id="erro-conta" role="alert"></p>
+    <div class="rodape">
+      <button type="button" data-fechar>Cancelar</button>
+      <button class="principal" id="salvar">Testar e salvar</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="d-url" aria-labelledby="t-url">
+  <h2 id="t-url">Token gerado</h2>
+  <p>No Claude, adicione um conector personalizado com esta URL:</p>
+  <div class="url" id="url"></div>
+  <p class="nota">Copie agora: por segurança, ela não será mostrada de novo. Quem tiver esta URL usa a conta com as permissões do token.</p>
+  <div class="rodape">
+    <button type="button" data-fechar>Fechar</button>
+    <button type="button" class="principal" id="copiar">Copiar URL</button>
+  </div>
+</dialog>
+
+<dialog id="d-token" aria-labelledby="t-token">
+  <form id="f-token">
+    <h2 id="t-token">Gerar token</h2>
+    <label>Onde será usado <small>Ajuda a saber qual revogar depois.</small>
+      <input name="rotulo" autocomplete="off" maxlength="60" placeholder="Claude da Cristina"></label>
+    <fieldset>
+      <legend>O que o Claude pode fazer</legend>
+      <label class="opcao"><input type="radio" name="permissao" value="leitura" checked><span>Só ler</span></label>
+      <label class="opcao"><input type="radio" name="permissao" value="rascunho"><span>Ler e criar rascunhos <small>Você revisa e envia pelo webmail.</small></span></label>
+      <label class="opcao"><input type="radio" name="permissao" value="envio"><span>Ler, criar rascunhos e enviar <small>O email sai na hora. A senha de app precisa ter SMTP.</small></span></label>
+    </fieldset>
+    <p class="erro" id="erro-token" role="alert"></p>
+    <div class="rodape">
+      <button type="button" data-fechar>Cancelar</button>
+      <button class="principal">Gerar token</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="d-confirma" aria-labelledby="t-confirma">
+  <h2 id="t-confirma"></h2>
+  <p id="x-confirma"></p>
+  <p class="erro" id="erro-confirma" role="alert"></p>
+  <div class="rodape">
+    <button type="button" data-fechar>Cancelar</button>
+    <button type="button" class="perigo" id="ok-confirma"></button>
+  </div>
+</dialog>
+
+<div id="recado" role="status" hidden></div>
+
+<script nonce="__NONCE__">
+const $ = id => document.getElementById(id);
+let estado = null, editando = null, contaDoToken = null, confirmar = null, relogio;
+
+async function api(metodo, rota, corpo) {
+  let r;
+  try {
+    r = await fetch(rota, {method: metodo, redirect: "manual", headers: {"X-Painel": "1", "Content-Type": "application/json"},
+      body: corpo === undefined ? undefined : JSON.stringify(corpo)});
+  } catch { throw new Error("Sem conexão com o servidor."); }
+  if (r.type === "opaqueredirect") throw new Error("Sua sessão do Cloudflare Access expirou. Recarregue a página.");
+  const texto = await r.text();
+  let d = {};
+  try { d = JSON.parse(texto); } catch { d = {erro: texto.slice(0, 300)}; }
+  if (!r.ok) throw new Error(d.erro || `Erro ${r.status}`);
+  return d;
+}
+
+function el(tag, props = {}, ...filhos) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...filhos);
+  return e;
+}
+const botao = (texto, acao, classe = "") => el("button", {type: "button", textContent: texto, className: classe, onclick: acao});
+const data = s => new Date(s * 1000).toLocaleString("pt-BR", {dateStyle: "short", timeStyle: "short"});
+
+function recado(texto) {
+  $("recado").textContent = texto;
+  $("recado").hidden = false;
+  clearTimeout(relogio);
+  relogio = setTimeout(() => $("recado").hidden = true, 6000);
+}
+
+// Trava o botão enquanto a requisição roda e mostra o erro no lugar indicado
+async function ocupado(btn, saida, fn) {
+  saida.textContent = "";
+  btn.disabled = true;
+  try { await fn(); } catch (e) { saida.textContent = e.message; } finally { btn.disabled = false; }
+}
+
+async function carregar() {
+  estado = await api("GET", "api/estado");
+  $("quem").textContent = estado.quem ? `Conectado como ${estado.quem}` : "";
+  $("lista").replaceChildren(...(estado.contas.length ? estado.contas.map(cartao) : [
+    el("div", {className: "conta vazio"}, el("p", {textContent: "Nenhuma conta cadastrada."}),
+      botao("Adicionar conta", () => abrirConta(null), "principal"))]));
+}
+
+function cartao(c) {
+  const servidor = `${c.usuario} · ${c.host}:${c.porta}` + (c.pastas ? ` · pastas: ${c.pastas.replaceAll(",", ", ")}` : "");
+  const info = el("div", {}, el("h2", {textContent: c.nome}), el("p", {className: "fraco", textContent: servidor}));
+  if (c.enviados_24h) info.append(el("p", {className: "fraco", textContent: `${c.enviados_24h} de ${c.limite_dia} envios nas últimas 24 horas`}));
+  if (!c.ativa) info.append(el("p", {className: "fraco pausada", textContent: "Pausada: nenhum token funciona"}));
+  const testar = botao("Testar", () => ocupado(testar, $("erro-geral"), async () => {
+    const r = await api("POST", `api/contas/${c.id}/testar`, {});
+    recado(`Leitura${r.envio ? " e envio" : ""} ok. Pastas: ${r.pastas.join(", ")}`);
+  }));
+  const pausar = botao(c.ativa ? "Pausar" : "Reativar", () => ocupado(pausar, $("erro-geral"), async () => {
+    await api("POST", `api/contas/${c.id}/ativa`, {ativa: !c.ativa});
+    await carregar();
+  }));
+  return el("section", {className: "conta"},
+    el("div", {className: "topo"}, info, el("div", {className: "acoes"},
+      testar, botao("Editar", () => abrirConta(c)), pausar,
+      botao("Excluir", () => pedir("Excluir conta?",
+        `${c.usuario} e todos os tokens dela serão apagados. Os anexos já salvos continuam no servidor.`,
+        "Excluir conta", () => api("DELETE", `api/contas/${c.id}`)), "perigo"))),
+    el("ul", {}, ...c.tokens.map(linhaToken)),
+    botao("Gerar token", () => {
+      contaDoToken = c.id; $("f-token").reset(); $("erro-token").textContent = ""; $("d-token").showModal();
+    }));
+}
+
+const PERMISSOES = {leitura: "Só ler", rascunho: "Ler e rascunhos", envio: "Ler e enviar"};
+
+function seletor(t) {
+  const s = el("select", {ariaLabel: `Permissão do token ${t.rotulo}`}, ...Object.entries(PERMISSOES).map(([v, n]) => el("option", {value: v, textContent: n})));
+  s.value = t.permissao;
+  s.onchange = () => ocupado(s, $("erro-geral"), async () => {
+    try { await api("POST", `api/tokens/${t.id}/permissao`, {permissao: s.value}); }
+    catch (e) { s.value = t.permissao; throw e; }
+    t.permissao = s.value;
+    recado("Permissão alterada. No Claude, desconecte e conecte o conector se as ferramentas não atualizarem.");
+  });
+  return s;
+}
+
+function linhaToken(t) {
+  const uso = t.revogado_em ? `revogado em ${data(t.revogado_em)}` : t.ultimo_uso ? `último uso em ${data(t.ultimo_uso)}` : "nunca usado";
+  return el("li", {className: t.revogado_em ? "revogado" : ""},
+    el("div", {}, el("strong", {textContent: t.rotulo}),
+      el("p", {className: "fraco", textContent: `final ${t.final} · criado em ${data(t.criado_em)} · ${uso}`})),
+    t.revogado_em
+      ? botao("Apagar", e => ocupado(e.currentTarget, $("erro-geral"), async () => { await api("DELETE", `api/tokens/${t.id}`); await carregar(); }))
+      : el("div", {className: "acoes"}, seletor(t), botao("Revogar", () => pedir("Revogar token?",
+          `O conector que usa "${t.rotulo}" (final ${t.final}) para de funcionar na hora, junto com os links de download dele. Não dá para desfazer.`,
+          "Revogar token", () => api("POST", `api/tokens/${t.id}/revogar`, {})), "perigo")));
+}
+
+function pedir(titulo, texto, rotulo, fn) {
+  $("t-confirma").textContent = titulo; $("x-confirma").textContent = texto; $("ok-confirma").textContent = rotulo;
+  $("erro-confirma").textContent = ""; confirmar = fn; $("d-confirma").showModal();
+}
+$("ok-confirma").onclick = () => ocupado($("ok-confirma"), $("erro-confirma"), async () => {
+  await confirmar(); $("d-confirma").close(); await carregar();
+});
+
+function abrirConta(c) {
+  editando = c;
+  const f = $("f-conta"), v = c || estado.padroes;
+  f.reset();
+  $("erro-conta").textContent = "";
+  $("t-conta").textContent = c ? "Editar conta" : "Adicionar conta";
+  $("dica-senha").textContent = c ? "Deixe em branco para manter a atual." : "No Mailcow, crie uma senha de app com IMAP (e SMTP, se for enviar).";
+  f.senha.required = !c;
+  for (const k of ["host", "porta", "seguranca", "smtp_host", "smtp_porta", "smtp_seguranca", "limite_dia"])
+    f.elements[k].value = v[k] || estado.padroes[k];
+  $("permissao-nova").hidden = !!c;
+  f.verificar_tls.checked = v.verificar_tls;
+  if (c) for (const k of ["usuario", "nome", "pastas", "nome_remetente", "destinatarios"]) f.elements[k].value = c[k];
+  f.querySelectorAll("details").forEach(d => d.open = false);
+  $("d-conta").showModal();
+}
+$("nova").onclick = () => estado && abrirConta(null);
+$("f-conta").onsubmit = e => {
+  e.preventDefault();
+  const f = e.target, d = Object.fromEntries(new FormData(f));
+  d.verificar_tls = f.verificar_tls.checked;
+  ocupado($("salvar"), $("erro-conta"), async () => {
+    const r = await api(editando ? "PUT" : "POST", editando ? `api/contas/${editando.id}` : "api/contas", d);
+    $("d-conta").close();
+    f.reset();
+    if (r.url) mostrarUrl(r.url); else recado("Conta salva.");
+    await carregar();
+  });
+};
+$("f-token").onsubmit = e => {
+  e.preventDefault();
+  ocupado(e.submitter || e.target.querySelector(".principal"), $("erro-token"), async () => {
+    const r = await api("POST", `api/contas/${contaDoToken}/tokens`, {rotulo: e.target.rotulo.value, permissao: e.target.permissao.value});
+    $("d-token").close(); mostrarUrl(r.url); await carregar();
+  });
+};
+
+function mostrarUrl(url) { $("url").textContent = url; $("copiar").textContent = "Copiar URL"; $("d-url").showModal(); }
+$("d-url").addEventListener("close", () => $("url").textContent = "");
+$("copiar").onclick = async () => {
+  try { await navigator.clipboard.writeText($("url").textContent); $("copiar").textContent = "Copiada"; }
+  catch { getSelection().selectAllChildren($("url")); $("copiar").textContent = "Use Ctrl+C"; }
+};
+document.querySelectorAll("[data-fechar]").forEach(b => b.onclick = () => b.closest("dialog").close());
+carregar().catch(e => $("erro-geral").textContent = e.message);
+</script>
+</body>
+</html>

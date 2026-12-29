@@ -1,0 +1,25 @@
+services:
+  mcp-email:
+    image: python:3.12-slim
+    container_name: mcp-email
+    restart: unless-stopped
+    user: "1001:1001"             # dono das pastas app/, dados/ e arquivos/ (veja: id -u)
+    working_dir: /app
+    command: ["sh", "/app/start.sh"]
+    environment:
+      HOME: /tmp
+      DATA_DIR: /data
+      DADOS_DIR: /dados
+    volumes:
+      - ./app:/app                # código + config.env (edite e: docker compose restart)
+      - ./dados:/dados            # contas e tokens (faça backup)
+      - ./arquivos:/data          # anexos salvos
+    # Portas na rede do cloudflared: 8000 = MCP (público), 8001 = painel (atrás do Access)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # acesso ao IMAP do Mailcow no host
+    networks: [cloudflared]
+
+networks:
+  cloudflared:
+    external: true
+    name: cloudflared_default

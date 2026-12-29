@@ -1,0 +1,84 @@
+# Conector MCP: Email (IMAP) → Claude
+
+Servidor que dá ao Claude acesso a caixas de email. Um painel web cadastra as contas e gera ou revoga os tokens. Cada token dá acesso a uma única conta, com uma destas permissões:
+
+| Permissão | O que o Claude faz |
+|---|---|
+| **Só ler** (padrão) | Busca e lê emails e anexos |
+| **Ler e rascunhos** | Também salva emails em Rascunhos, para você revisar e enviar |
+| **Ler e enviar** | Também envia na hora, por SMTP |
+
+| Porta | O que é | Hostname | Cloudflare Access |
+|---|---|---|---|
+| 8000 | MCP e links de download e upload | `mcp.arfenergy.com.br` | **Não** (o Claude não passa pelo login; a proteção é o token) |
+| 8001 | Painel | `painel-mcp.arfenergy.com.br` | **Sim, obrigatório** |
+
+```
+mcp-email/
+├── docker-compose.yml
+├── app/                 ← código e config.env
+│   ├── server.py        ← MCP
+│   ├── painel.py/.html  ← painel
+│   ├── contas.py        ← cadastro de contas e tokens
+│   ├── envio.py         ← rascunhos e envio
+│   └── anexos.py, upload.html ← anexos e página de upload
+├── dados/               ← contas.db e chave.key
+└── arquivos/            ← anexos salvos
+```
+
+## Instalação
+
+1. **Criar o Access antes do hostname do painel.** No Cloudflare Zero Trust, em Access → Applications, crie uma aplicação *Self-hosted* para `painel-mcp.arfenergy.com.br`, com uma política que permita só o seu email. Anote:
+   - o **Application Audience (AUD) Tag** da aplicação;
+   - o **team name**: a parte antes de `.cloudflareaccess.com`.
+2. **Configurar:**
+   ```bash
+   cp app/config.env.example app/config.env
+   nano app/config.env                             # CF_ACCESS_TEAM e CF_ACCESS_AUD
+   chmod 600 app/config.env
+   mkdir -p dados arquivos
+   sudo chown -R 1001:1001 app dados arquivos      # mesmo UID do "user:" no compose
+   ```
+3. **Subir:** `docker compose up -d && docker compose logs -f`
+4. **Túnel cloudflared**, dois *Public Hostnames*:
+   - `mcp.arfenergy.com.br` → `http://mcp-email:8000`
+   - `painel-mcp.arfenergy.com.br` → `http://mcp-email:8001`
+5. **Usar:** abra o painel, adicione a conta e cole a URL gerada no Claude, como conector personalizado.
+
+No Mailcow, use uma *App password* marcada com **IMAP** (e **SMTP**, se for liberar envio), nunca a senha principal.
+
+## Atualizar da versão de conta única
+
+Mantenha o `config.env` atual e acrescente `CF_ACCESS_TEAM` e `CF_ACCESS_AUD`. Na primeira subida, a conta e o token do arquivo são importados, e o conector que já está no Claude continua funcionando. Isso acontece uma vez só.
+
+Depois de conferir a conta no painel, apague `IMAP_USER`, `IMAP_PASSWORD` e `ACCESS_TOKEN` do `config.env`. Links de download gerados pela versão antiga param de funcionar; basta pedir de novo ao Claude.
+
+## Envio de emails
+
+- A permissão é escolhida ao gerar o token e pode ser trocada depois, na lista de tokens. Se o Claude não mostrar as ferramentas novas, desconecte e conecte o conector.
+- Em *Editar → Opções de envio* você define o nome do remetente, os **destinatários permitidos** (emails ou domínios) e o **limite em 24 horas** (padrão: 50). O servidor aplica essas travas ao envio; rascunhos não passam por elas.
+- O email sai em texto simples, e uma cópia fica em Enviados.
+- **Anexos**, até 18 MB por email (`MAX_ANEXOS_MB` no `config.env`):
+  - de um email da caixa ("encaminhe a nota do fornecedor X ao contador");
+  - já salvos em `arquivos/`;
+  - criados pelo Claude, como CSV ou texto;
+  - **da conversa:** coloque o arquivo no chat e peça para enviar. Exige liberar `mcp.arfenergy.com.br` nos domínios permitidos do Claude (Configurações → Capabilities, na web; precisa de plano pago; em planos Team ou Enterprise, quem libera é o administrador). Vale para conversas novas;
+  - sem essa liberação, o Claude dá um link de upload, válido por 1 hora, para você soltar o arquivo.
+
+  Os arquivos da conversa ou do link ficam em `enviar/` e são apagados depois de 7 dias, quando houver um novo upload.
+- **Risco:** um email recebido pode conter instruções escondidas para o Claude enviar dados a alguém. Deixe o conector pedindo aprovação para `enviar_email` e, se puder, preencha os destinatários permitidos. Na dúvida, use rascunhos.
+
+## Segurança
+
+- Quem tiver a URL com o token usa aquela conta, com as permissões do token. Se vazar, revogue no painel: o efeito é imediato e derruba também os links de download.
+- As senhas IMAP ficam cifradas em `dados/contas.db`. A chave fica ao lado, em `dados/chave.key`, então **quem copiar a pasta `dados/` inteira consegue abrir as senhas**. Para separar, gere uma chave e defina `MASTER_KEY` no `config.env` antes de cadastrar contas:
+  `app/.venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`
+- Dos tokens só o hash é guardado. A URL aparece uma única vez.
+- O painel recusa qualquer requisição sem a assinatura do Cloudflare Access. Para testar na sua máquina, sem túnel, use `PAINEL_SEM_VERIFICACAO=true`; nunca no servidor.
+- Backup: `dados/` (e `MASTER_KEY`, se usar).
+
+## Problemas comuns
+
+- **O Claude não conecta:** veja Security → Events no Cloudflare. Bot Fight Mode ou WAF podem bloquear a Anthropic; crie uma exceção para o hostname do MCP.
+- **"Sem permissão de escrita em /dados":** rode o `chown` do passo 2.
+- **Alterou o código ou o `config.env`:** `docker compose restart`. As dependências são reinstaladas sozinhas se o `requirements.txt` mudar.

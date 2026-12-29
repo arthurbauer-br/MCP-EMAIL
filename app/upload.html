@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Enviar arquivos para o Claude</title>
+<style nonce="__NONCE__">
+  :root { color-scheme: light dark; --fundo: light-dark(#f4f6f5, #131716); --papel: light-dark(#fff, #1c2220); --texto: light-dark(#18211e, #e6ebe9);
+    --fraco: light-dark(#5a6863, #9aa8a3); --linha: light-dark(#c4cfcb, #3d4844); --acao: light-dark(#0b6b50, #56c9a3); --perigo: light-dark(#b3261e, #ff9a90); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fundo); color: var(--texto); font: 16px/1.5 system-ui, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; padding: 40px 20px; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px; }
+  p { margin: 0 0 20px; color: var(--fraco); }
+  label { display: block; padding: 40px 20px; text-align: center; background: var(--papel); border: 2px dashed var(--linha); border-radius: 10px; cursor: pointer; }
+  label strong { color: var(--acao); }
+  label.sobre, label:focus-within { border-color: var(--acao); }
+  input { position: absolute; opacity: 0; pointer-events: none; }
+  ul { list-style: none; padding: 0; margin: 20px 0; }
+  li { display: flex; gap: 16px; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--linha); overflow-wrap: anywhere; }
+  .ok { color: var(--acao); } .erro { color: var(--perigo); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Enviar arquivos para o Claude</h1>
+  <p>Eles ficam disponíveis para anexar em emails. Até __MAX_MB__ MB no total por email.</p>
+  <label id="area"><input type="file" id="arq" multiple><strong>Escolher arquivos</strong><br>ou arraste para cá</label>
+  <ul id="lista" aria-live="polite"></ul>
+  <p id="fim" hidden>Pronto. Volte ao Claude e avise que enviou os arquivos.</p>
+</main>
+<script nonce="__NONCE__">
+const area = document.getElementById("area"), arq = document.getElementById("arq"), lista = document.getElementById("lista");
+async function mandar(f) {
+  const li = document.createElement("li"), nome = document.createElement("span"), st = document.createElement("span");
+  nome.textContent = f.name; st.textContent = "Enviando…"; li.append(nome, st); lista.append(li);
+  try {
+    if (f.size > __MAX_MB__ * 1048576) throw new Error("passa de __MAX_MB__ MB");
+    const r = await fetch(location.pathname + "?nome=" + encodeURIComponent(f.name), {method: "POST", body: f});
+    if (!r.ok) throw new Error((await r.text()).slice(0, 200));
+    st.textContent = "Enviado"; st.className = "ok"; document.getElementById("fim").hidden = false;
+  } catch (e) { st.textContent = "Falhou: " + e.message; st.className = "erro"; }
+}
+async function todos(fs) { for (const f of fs) await mandar(f); }
+arq.onchange = () => { const fs = [...arq.files]; arq.value = ""; todos(fs); };
+for (const n of ["dragover", "dragleave", "drop"]) addEventListener(n, e => { e.preventDefault(); area.classList.toggle("sobre", n === "dragover"); });
+addEventListener("drop", e => todos([...e.dataTransfer.files]));
+</script>
+</body>
+</html>
